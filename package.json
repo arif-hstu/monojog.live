@@ -1,0 +1,35 @@
+{
+  "name": "monojog",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Monojog (মনোযোগ) — a quiet virtual library for Bangladeshi job seekers",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "db:local": "node scripts/local-db.mjs",
+    "dev": "node server.ts",
+    "build": "prisma generate && next build",
+    "start": "node server.ts",
+    "migrate": "prisma migrate deploy",
+    "migrate:dev": "prisma migrate dev",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@prisma/client": "6.19.3",
+    "next": "16.5.2",
+    "prisma": "6.19.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "ws": "8.23.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@types/ws": "^8",
+    "embedded-postgres": "^18.7.0-beta.19",
+    "typescript": "^5"
+  }
+}

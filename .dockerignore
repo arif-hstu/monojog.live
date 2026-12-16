@@ -1,0 +1,10 @@
+node_modules
+.next
+.local-db
+.local-pg
+.env
+.env.*
+deploy/.env
+deploy/backups
+.git
+*.log

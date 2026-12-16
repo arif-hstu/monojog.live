@@ -1,0 +1,92 @@
+// Monojog data model.
+// Data minimisation: no email, phone, real name, photo, IP address or free-text
+// profile is stored. A user is an anonymous random token held in a cookie.
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id             String    @id @default(cuid())
+  /// SHA-256 of the random session token in the user's cookie. The token itself is never stored.
+  tokenHash      String    @unique
+  /// Auto-generated; users cannot choose or edit these.
+  nameBn         String
+  nameEn         String
+  avatar         String
+  color          String
+  consentAt      DateTime
+  consentVersion String
+  createdAt      DateTime  @default(now())
+  lastSeenAt     DateTime  @default(now())
+  bannedAt       DateTime?
+  banReason      String?
+
+  goals          Goal[]
+  checkins       Checkin[]
+  sessions       StudySession[]
+  reportsFiled   Report[]  @relation("reporter")
+  reportsAgainst Report[]  @relation("reported")
+}
+
+/// A private daily goal. Visible only to its owner.
+model Goal {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Calendar day in Asia/Dhaka, YYYY-MM-DD
+  day       String
+  text      String    @db.VarChar(80)
+  doneAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, day])
+}
+
+/// Daily attendance tick. One row per user per Dhaka day.
+model Checkin {
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  day       String
+  createdAt DateTime @default(now())
+
+  @@id([userId, day])
+  @@index([day])
+}
+
+/// Time spent in a room, for "average session length" and return-rate metrics.
+model StudySession {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  room      String
+  day       String
+  startedAt DateTime  @default(now())
+  endedAt   DateTime?
+  seconds   Int?
+
+  @@index([day])
+  @@index([userId, day])
+}
+
+model Report {
+  id         String    @id @default(cuid())
+  reporterId String
+  reporter   User      @relation("reporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  reportedId String
+  reported   User      @relation("reported", fields: [reportedId], references: [id], onDelete: Cascade)
+  room       String
+  reason     String
+  createdAt  DateTime  @default(now())
+  resolvedAt DateTime?
+  resolution String?
+
+  @@index([reportedId, createdAt])
+  @@index([resolvedAt])
+}

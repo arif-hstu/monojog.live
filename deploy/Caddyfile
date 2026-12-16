@@ -1,0 +1,14 @@
+# SITE_ADDRESS comes from deploy/.env, e.g. 94-130-151-192.sslip.io now, monojog.live later.
+{$SITE_ADDRESS} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	reverse_proxy app:3000
+}
+
+# Redirect the alternate spelling once the domain exists:
+# monozog.live, www.monojog.live, www.monozog.live {
+# 	redir https://monojog.live{uri} permanent
+# }
