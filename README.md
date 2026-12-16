@@ -46,7 +46,7 @@ docker compose --profile caddy up -d                      # only if Monojog owns
 
 - **No domain yet:** `SITE_ADDRESS=94-130-151-192.sslip.io` resolves to the server IP and gets a real Let's Encrypt certificate.
 - **Domain later:** set `SITE_ADDRESS=monojog.live`, uncomment the monozog redirect in `Caddyfile`, point Cloudflare DNS at the server, and run `docker compose --profile caddy up -d`. Users' cookies belong to the old address, so they would start fresh; do this before real users join.
-- **Sharing 80/443 with another proxy (e.g. Plane):** skip the `caddy` profile and route the hostname from the existing proxy to the `app` container on port 3000 (WebSocket path `/ws`).
+- **Sharing 80/443 with another proxy (e.g. Plane's Caddy):** skip the `caddy` profile, set `APP_BIND` in `.env` to an address that proxy can reach, and add a site block such as `example.sslip.io { reverse_proxy HOST:PORT }` to it. WebSockets (`/ws`) work through Caddy with no extra config.
 - **Backups:** daily `pg_dump` into `deploy/backups/`, kept 14 days. To copy them off the server, add an rclone/rsync cron to a Hetzner Storage Box or similar.
 - **Update:** `git pull && docker compose up -d --build` (migrations run on start).
 - **Restore:** `gunzip -c backups/FILE.sql.gz | docker compose exec -T db psql -U monojog monojog`

@@ -18,6 +18,10 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    # Where the host's reverse proxy reaches the app. Default: localhost only.
+    # When an existing proxy on this host owns 80/443, point it at this address.
+    ports:
+      - "${APP_BIND:-127.0.0.1:3100}:3000"
     networks: [internal, web]
     mem_limit: 768m
     logging: *logging
