@@ -1,18 +1,17 @@
-// Realtime presence, presence checks, preset cheers/phrases and blurred snapshots over one
+// Realtime presence, personal timers, presence checks, preset cheers/phrases and stylised snapshots over one
 // WebSocket per tab. No chat, no free text, no live media, nothing media-related is stored.
 import { WebSocketServer, WebSocket, type RawData } from "ws";
 import type { IncomingMessage, Server } from "node:http";
 import type { Duplex } from "node:stream";
-import sharp from "sharp";
+import { stylize } from "./snapshot.ts";
 import { prisma } from "./db.ts";
 import { SESSION_COOKIE, parseCookies, userFromToken } from "./auth.ts";
 import { ROOM_SLUGS } from "../lib/rooms.ts";
 import { CHEERS, PHRASES } from "../lib/cheers.ts";
 import { dhakaDay } from "../lib/day.ts";
-import { phaseAt } from "../lib/timer.ts";
+import { IDLE_TIMER, advance, sanitizeTimer, type TimerState } from "../lib/timer.ts";
 
 type Member = { id: string; nameBn: string; nameEn: string; avatar: string; color: string };
-type Check = { cycle: number; at: number; sentAt: number | null; done: boolean };
 type Presence = {
   member: Member;
   sockets: Set<WebSocket>;
@@ -21,9 +20,13 @@ type Presence = {
   away: boolean;
   awaySince: number;
   awayMs: number;
-  check: Check | null;
+  timer: TimerState;
+  /** Non-break, non-away time accumulated toward the next presence check. */
+  watchMs: number;
+  nextCheckMs: number;
+  checkSentAt: number | null;
   checkedIn: boolean;
-  snap: string | null; // base64 of the already-blurred 32x24 image, memory only
+  snap: string | null; // base64 PNG of the already-stylised image, memory only
   snapAt: number;
   lastSnapIn: number;
   camOk: boolean;
@@ -34,13 +37,17 @@ type FeedItem = { k: "c" | "s"; i: number; at: number; from: { id: string; nameB
 
 const MIN = 60_000;
 const AUTO_CHECKIN_ACTIVE_MS = 10 * MIN; // 10 attentive minutes in a room tick today's attendance
-// Presence check: random moment between minute 5 and 19 of each 25-minute focus block,
-// never in the first minute after joining; 5 minutes to answer.
-const CHECK_EARLIEST = 5 * MIN;
-const CHECK_LATEST = 19 * MIN;
-// Development-only fast mode for testing (MJ_FAST_CHECK=1): check ~8 s after joining, 20 s to answer.
+// Presence check ("Still there?"): about once per 25 minutes of each person's own non-break time,
+// at a random moment between minute 5 and 19 of that stretch, so never right after joining and
+// never during their break. 5 minutes to answer. Independent of which timer preset they use.
+// Development-only fast mode for testing (MJ_FAST_CHECK=1): ~40 s periods, 20 s to answer.
 const FAST = process.env.NODE_ENV !== "production" && process.env.MJ_FAST_CHECK === "1";
+const CHECK_PERIOD = FAST ? 40_000 : 25 * MIN;
+const CHECK_EARLIEST = FAST ? 8_000 : 5 * MIN;
+const CHECK_LATEST = FAST ? 30_000 : 19 * MIN;
 const CHECK_WINDOW = FAST ? 20_000 : 5 * MIN;
+const TICK_MS = 5000;
+const randomCheckPoint = () => CHECK_EARLIEST + Math.random() * (CHECK_LATEST - CHECK_EARLIEST);
 const MAX_SOCKETS_PER_USER = 4;
 const MAX_CONNECTIONS = 5000;
 const MEMBER_LIST_CAP = 60;
@@ -49,15 +56,10 @@ const CHEERS_PER_HOUR = 40;
 const PHRASE_GAP_MS = 15_000;
 const PHRASES_PER_HOUR = 20;
 const FEED_SIZE = 12;
-// Snapshots: at most one per 25 s, max 30 KB in; reduced to 32x24 grayscale + blur out.
+// Snapshots: at most one per 25 s, max 30 KB in; stylised by ./snapshot.ts before anyone sees them.
 const SNAP_MIN_GAP = 25_000;
 const SNAP_MAX_BYTES = 30_000;
 const SNAP_STALE_MS = 150_000;
-const SNAP_W = 32;
-const SNAP_H = 24;
-
-sharp.concurrency(1); // shared server: keep image work on one thread
-sharp.cache(false);
 
 export type Hub = { kick: (userId: string) => void; counts: () => { total: number; rooms: Record<string, number> } };
 
@@ -107,15 +109,25 @@ export function attachRealtime(server: Server, fallbackUpgrade?: (req: IncomingM
 
   function roomState(slug: string) {
     const m = rooms.get(slug)!;
-    const members: (Member & { away?: 1; cam?: 1 })[] = [];
+    const members: (Member & { away?: 1; cam?: 1; tm: TimerState["m"]; te?: number; tr?: number })[] = [];
     let n = 0;
     let away = 0;
+    let focusing = 0;
     for (const p of m.values()) {
       if (p.away) away++;
       else n++;
-      if (members.length < MEMBER_LIST_CAP) members.push({ ...p.member, ...(p.away ? { away: 1 as const } : {}), ...(p.snap ? { cam: 1 as const } : {}) });
+      if (!p.away && p.timer.m === "f") focusing++;
+      if (members.length < MEMBER_LIST_CAP)
+        members.push({
+          ...p.member,
+          ...(p.away ? { away: 1 as const } : {}),
+          ...(p.snap ? { cam: 1 as const } : {}),
+          tm: p.timer.m,
+          ...(p.timer.e !== null ? { te: p.timer.e } : {}),
+          ...(p.timer.r !== null ? { tr: p.timer.r } : {}),
+        });
     }
-    return { t: "room", n, away, members };
+    return { t: "room", n, away, focusing, members };
   }
 
   function activeMs(p: Presence, now: number) {
@@ -157,30 +169,28 @@ export function attachRealtime(server: Server, fallbackUpgrade?: (req: IncomingM
     }
   }, 1000).unref();
 
-  // Presence checks, auto attendance and stale snapshots.
+  // Presence checks, timer roll-over, auto attendance and stale snapshots.
   setInterval(() => {
     const now = Date.now();
-    const ph = phaseAt(now);
-    const blockStart = now - (ph.totalMs - ph.remainingMs);
     for (const [slug, m] of rooms) {
       for (const p of m.values()) {
-        if (FAST && !p.check) p.check = { cycle: ph.cycleIndex, at: p.joinedAt + 8000, sentAt: null, done: false };
-        if (ph.kind === "focus" && (!p.check || p.check.cycle !== ph.cycleIndex)) {
-          const earliest = Math.max(blockStart + CHECK_EARLIEST, p.joinedAt + MIN);
-          const latest = blockStart + CHECK_LATEST;
-          p.check =
-            earliest <= latest
-              ? { cycle: ph.cycleIndex, at: earliest + Math.random() * (latest - earliest), sentAt: null, done: false }
-              : { cycle: ph.cycleIndex, at: Infinity, sentAt: null, done: true };
+        const adv = advance(p.timer, now);
+        if (adv.event) {
+          p.timer = adv.state;
+          dirtyRooms.add(slug);
         }
-        const c = p.check;
-        if (c && !c.done) {
-          if (c.sentAt === null && now >= c.at) {
-            c.sentAt = now;
-            toUser(p, { t: "check", until: now + CHECK_WINDOW });
-          } else if (c.sentAt !== null && now - c.sentAt > CHECK_WINDOW) {
-            c.done = true;
+        if (p.checkSentAt !== null) {
+          if (now - p.checkSentAt > CHECK_WINDOW) {
+            p.checkSentAt = null;
+            p.watchMs = 0;
+            p.nextCheckMs = randomCheckPoint();
             setAway(slug, p, true);
+          }
+        } else if (!p.away && p.timer.m !== "b") {
+          p.watchMs += TICK_MS;
+          if (p.watchMs >= p.nextCheckMs) {
+            p.checkSentAt = now;
+            toUser(p, { t: "check", until: now + CHECK_WINDOW });
           }
         }
         if (!p.checkedIn && activeMs(p, now) >= AUTO_CHECKIN_ACTIVE_MS) {
@@ -194,7 +204,7 @@ export function attachRealtime(server: Server, fallbackUpgrade?: (req: IncomingM
         }
       }
     }
-  }, 5000).unref();
+  }, TICK_MS).unref();
 
   // Heartbeat: drop dead mobile connections so the live counter stays honest.
   setInterval(() => {
@@ -256,7 +266,10 @@ export function attachRealtime(server: Server, fallbackUpgrade?: (req: IncomingM
       away: false,
       awaySince: 0,
       awayMs: 0,
-      check: null,
+      timer: IDLE_TIMER,
+      watchMs: 0,
+      nextCheckMs: randomCheckPoint(),
+      checkSentAt: null,
       checkedIn: false,
       snap: null,
       snapAt: 0,
@@ -321,11 +334,36 @@ export function attachRealtime(server: Server, fallbackUpgrade?: (req: IncomingM
     toRoom(ws.room!, { t: "ev", ...item });
   }
 
+  /** Any deliberate action (answering, changing the timer) proves presence. */
+  function markPresent(slug: string, p: Presence) {
+    if (p.checkSentAt !== null) {
+      // Next check lands in the following ~25-minute stretch, at a fresh random point.
+      p.watchMs = 0;
+      p.nextCheckMs = Math.max(CHECK_PERIOD - p.nextCheckMs, 0) + randomCheckPoint();
+      p.checkSentAt = null;
+    }
+    if (p.away) {
+      p.watchMs = 0;
+      p.nextCheckMs = randomCheckPoint();
+      setAway(slug, p, false);
+    }
+  }
+
+  function onTimer(ws: Sock, raw: unknown) {
+    const p = presenceOf(ws);
+    if (!p) return;
+    if (limited(`t:${p.member.id}`, 300, 120)) return;
+    const next = sanitizeTimer(raw, Date.now());
+    if (!next) return;
+    p.timer = next;
+    markPresent(ws.room!, p);
+    dirtyRooms.add(ws.room!);
+  }
+
   function onHere(ws: Sock) {
     const p = presenceOf(ws);
     if (!p) return;
-    if (p.check && p.check.sentAt !== null && !p.check.done) p.check.done = true;
-    if (p.away) setAway(ws.room!, p, false);
+    markPresent(ws.room!, p);
     send(ws, { t: "ok" });
   }
 
@@ -343,14 +381,7 @@ export function attachRealtime(server: Server, fallbackUpgrade?: (req: IncomingM
     }
     try {
       // The original never leaves this function and is never written anywhere.
-      const out = await sharp(data, { limitInputPixels: 640 * 480, failOn: "error" })
-        .rotate()
-        .resize(SNAP_W, SNAP_H, { fit: "cover" })
-        .grayscale()
-        .toColourspace("b-w")
-        .blur(0.6)
-        .jpeg({ quality: 55 })
-        .toBuffer();
+      const out = await stylize(data);
       if (!rooms.get(ws.room!)?.has(p.member.id)) return;
       p.snap = out.toString("base64");
       p.snapAt = Date.now();
@@ -385,8 +416,8 @@ export function attachRealtime(server: Server, fallbackUpgrade?: (req: IncomingM
         return;
       }
       const text = String(data);
-      if (text.length > 200) return;
-      let msg: { t?: string; i?: unknown };
+      if (text.length > 300) return;
+      let msg: { t?: string; i?: unknown; s?: unknown };
       try {
         msg = JSON.parse(text);
       } catch {
@@ -395,6 +426,7 @@ export function attachRealtime(server: Server, fallbackUpgrade?: (req: IncomingM
       if (msg.t === "cheer") onEvent(ws, "c", msg.i);
       else if (msg.t === "say") onEvent(ws, "s", msg.i);
       else if (msg.t === "here") onHere(ws);
+      else if (msg.t === "timer") onTimer(ws, msg.s);
       else if (msg.t === "camoff") onCamOff(ws);
       else if (msg.t === "ping") send(ws, { t: "pong", now: Date.now() });
     });

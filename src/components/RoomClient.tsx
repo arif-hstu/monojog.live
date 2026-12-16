@@ -2,18 +2,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { t } from "@/lib/i18n.ts";
-import { mmss, type Lang } from "@/lib/format.ts";
-import { phaseAt, type Phase } from "@/lib/timer.ts";
+import type { Lang } from "@/lib/format.ts";
 import { CHEERS, PHRASES, REPORT_REASONS } from "@/lib/cheers.ts";
 import type { Room } from "@/lib/rooms.ts";
 import { useSocket, type FeedItem, type Member } from "./useSocket.ts";
 import Camera from "./Camera.tsx";
+import MyTimer from "./MyTimer.tsx";
 
 type Toast = { id: number; text: string };
 
 export default function RoomClient({ lang, room, meId, cameraConsent }: { lang: Lang; room: Room; meId: string; cameraConsent: boolean }) {
   const [n, setN] = useState<number | null>(null);
   const [awayN, setAwayN] = useState(0);
+  const [focusN, setFocusN] = useState(0);
   const [members, setMembers] = useState<Member[]>([]);
   const [feed, setFeed] = useState<FeedItem[]>([]);
   const [snaps, setSnaps] = useState<Record<string, string>>({});
@@ -40,6 +41,7 @@ export default function RoomClient({ lang, room, meId, cameraConsent }: { lang: 
       case "room":
         setN(m.n);
         setAwayN(m.away);
+        setFocusN(m.focusing);
         setMembers(m.members);
         break;
       case "feed":
@@ -117,6 +119,7 @@ export default function RoomClient({ lang, room, meId, cameraConsent }: { lang: 
           <div className="live small" style={{ fontSize: "0.95rem" }}>
             <span className="pulse" aria-hidden />
             {n === null ? t(lang, state === "offline" ? "offline" : "connecting") : t(lang, "inRoom", { n })}
+            {n !== null && n > 0 && <span className="muted small"> · {t(lang, "focusingN", { n: focusN })}</span>}
             {awayN > 0 && <span className="muted small"> · {t(lang, "awayCount", { n: awayN })}</span>}
           </div>
         </div>
@@ -134,7 +137,17 @@ export default function RoomClient({ lang, room, meId, cameraConsent }: { lang: 
       {state === "offline" && <div className="status">{t(lang, "offline")}</div>}
 
       <section className="card">
-        <Timer lang={lang} offset={offset} sound={sound} />
+        <MyTimer
+          lang={lang}
+          offset={offset}
+          connected={state === "open"}
+          send={send}
+          onEvent={(e, breakMin) => {
+            if (soundRef.current) chime();
+            navigator.vibrate?.(200);
+            toast(e === "break" ? t(lang, "breakStarted", { n: breakMin }) : t(lang, "breakOver"));
+          }}
+        />
         <div className="row" style={{ justifyContent: "center" }}>
           <span className="small muted">{t(lang, "syncedNote")}</span>
           <button
@@ -231,7 +244,7 @@ export default function RoomClient({ lang, room, meId, cameraConsent }: { lang: 
         )}
       </section>
 
-      {card && <CardSheet lang={lang} target={card} room={room.slug} label={name(card)} snap={snaps[card.id]} onClose={(sent) => {
+      {card && <CardSheet lang={lang} target={card} room={room.slug} label={name(card)} snap={snaps[card.id]} offset={offset} onClose={(sent) => {
         setCard(null);
         if (sent) toast(t(lang, "reportSent"));
       }} />}
@@ -257,46 +270,6 @@ export default function RoomClient({ lang, room, meId, cameraConsent }: { lang: 
   );
 }
 
-function Timer({ lang, offset, sound }: { lang: Lang; offset: number; sound: boolean }) {
-  const [phase, setPhase] = useState<Phase | null>(null);
-  const lastKind = useRef<Phase["kind"] | null>(null);
-
-  useEffect(() => {
-    const tick = () => {
-      const p = phaseAt(Date.now() + offset);
-      if (lastKind.current && lastKind.current !== p.kind) {
-        if (sound) chime();
-        navigator.vibrate?.(200);
-      }
-      lastKind.current = p.kind;
-      setPhase(p);
-      document.title = `${mmss(p.remainingMs, lang)} · ${t(lang, p.kind)} — ${t(lang, "brand")}`;
-    };
-    tick();
-    const id = setInterval(tick, 1000);
-    return () => clearInterval(id);
-  }, [offset, sound, lang]);
-
-  if (!phase) return <div className="timer" style={{ height: 260 }} />;
-  const r = 90;
-  const c = 2 * Math.PI * r;
-  const frac = 1 - phase.remainingMs / phase.totalMs;
-  const color = phase.kind === "focus" ? "var(--green)" : "var(--amber)";
-  return (
-    <div className="timer" role="timer" aria-label={`${t(lang, phase.kind)} ${mmss(phase.remainingMs, lang)}`}>
-      <svg viewBox="0 0 220 220">
-        <circle cx="110" cy="110" r={r} fill="none" stroke="var(--line)" strokeWidth="10" />
-        <circle cx="110" cy="110" r={r} fill="none" stroke={color} strokeWidth="10" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - frac)} transform="rotate(-90 110 110)" />
-        <text x="110" y="118" textAnchor="middle" fontSize="40" fontWeight="700" fill="var(--ink)" style={{ fontVariantNumeric: "tabular-nums" }}>
-          {mmss(phase.remainingMs, lang)}
-        </text>
-      </svg>
-      <div className={`phase ${phase.kind}`}>{t(lang, phase.kind)}</div>
-      <div className="small muted">{t(lang, phase.kind === "focus" ? "nextBreak" : "nextFocus")}</div>
-    </div>
-  );
-}
-
 /**
  * Same-sized tile for everyone. Camera users show the server-blurred 32x24 photo (scaled up, so it
  * stays a blur); everyone else shows their avatar with a neutral "No photo" label.
@@ -304,19 +277,40 @@ function Timer({ lang, offset, sound }: { lang: Lang; offset: number; sound: boo
 function Tile({ lang, member, snap }: { lang: Lang; member: Member; snap?: string }) {
   if (snap) {
     // eslint-disable-next-line @next/next/no-img-element
-    return <img className="snap tile" src={`data:image/jpeg;base64,${snap}`} width={64} height={48} alt="" />;
+    return (
+      <span className="tile-wrap">
+        <img className="snap tile" src={`data:image/png;base64,${snap}`} width={96} height={72} alt="" />
+        <StatusDot member={member} />
+      </span>
+    );
   }
   return (
-    <span className="tile tile-off" style={{ background: member.color }}>
-      <span className="tile-emoji" aria-hidden>{member.avatar}</span>
-      <span className="tile-label">{t(lang, "noPhoto")}</span>
+    <span className="tile-wrap">
+      <span className="tile tile-off" style={{ background: member.color }}>
+        <span className="tile-emoji" aria-hidden>{member.avatar}</span>
+        <span className="tile-label">{t(lang, "noPhoto")}</span>
+      </span>
+      <StatusDot member={member} />
     </span>
   );
 }
 
+function StatusDot({ member }: { member: Member }) {
+  const cls = member.away ? "idle" : member.tm === "f" ? "focus" : member.tm === "b" ? "break" : "idle";
+  return <span className={`status-dot ${cls}`} aria-hidden />;
+}
+
+/** "Focusing · 12 min left" etc. for the card. */
+function statusText(lang: Lang, m: Member, offset: number): string {
+  if (m.tm === "f" && m.te) return t(lang, "statusFocus", { n: Math.max(1, Math.ceil((m.te - (Date.now() + offset)) / 60_000)) });
+  if (m.tm === "b") return t(lang, "statusBreak");
+  if (m.tm === "p") return t(lang, "statusPaused");
+  return t(lang, "statusIdle");
+}
+
 type CardData = { streak: number; goalsTotal: number; goalsDone: number };
 
-function CardSheet({ lang, target, room, label, snap, onClose }: { lang: Lang; target: Member; room: string; label: string; snap?: string; onClose: (sent: boolean) => void }) {
+function CardSheet({ lang, target, room, label, snap, offset, onClose }: { lang: Lang; target: Member; room: string; label: string; snap?: string; offset: number; onClose: (sent: boolean) => void }) {
   const [data, setData] = useState<CardData | null>(null);
   const [reporting, setReporting] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -342,6 +336,7 @@ function CardSheet({ lang, target, room, label, snap, onClose }: { lang: Lang; t
           <div>
             <b>{label}</b>
             {target.away && <span className="small muted"> · 💤 {t(lang, "awayLabel")}</span>}
+            <div className="small">{statusText(lang, target, offset)}</div>
             <div className="small muted">{t(lang, snap ? "cardCamOn" : "cardCamOff")}</div>
             {data && (
               <>

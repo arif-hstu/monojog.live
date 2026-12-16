@@ -1,12 +1,12 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-export type Member = { id: string; nameBn: string; nameEn: string; avatar: string; color: string; away?: 1; cam?: 1 };
+export type Member = { id: string; nameBn: string; nameEn: string; avatar: string; color: string; away?: 1; cam?: 1; tm?: "i" | "f" | "b" | "p"; te?: number; tr?: number };
 export type FeedItem = { k: "c" | "s"; i: number; at: number; from: { id: string; nameBn: string; nameEn: string; avatar: string } };
 export type ServerMsg =
   | { t: "hello"; now: number; total: number; rooms: Record<string, number> }
   | { t: "counts"; total: number; rooms: Record<string, number> }
-  | { t: "room"; n: number; away: number; members: Member[] }
+  | { t: "room"; n: number; away: number; focusing: number; members: Member[] }
   | ({ t: "ev" } & FeedItem)
   | { t: "feed"; items: FeedItem[] }
   | { t: "check"; until: number }

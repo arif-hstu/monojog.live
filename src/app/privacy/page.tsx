@@ -21,9 +21,9 @@ export default function Privacy() {
           <li>ঝাপসা ছবি মোডে আপনার সম্মতির তারিখ (যদি চালু করেন)।</li>
         </ul>
         <h2>ঝাপসা ছবি মোড (ঐচ্ছিক)</h2>
-        <p>আপনি আলাদাভাবে সম্মতি দিলে তবেই চালু হয়। প্রতি ৪৫ সেকেন্ডে ক্যামেরা থেকে একটি ছোট ছবি সার্ভারে আসে; সার্ভার সেটি সঙ্গে সঙ্গে ৩২×২৪ পিক্সেলের ঝাপসা সাদাকালো ছবিতে পরিণত করে এবং শুধু সেটিই একই কক্ষের অন্যদের দেখায়। আসল ছবি ডিস্ক বা ডেটাবেসে কখনো লেখা হয় না; ঝাপসা ছবিটিও শুধু মেমোরিতে থাকে এবং আপনি বের হলে বা আড়াই মিনিট নতুন ছবি না এলে মুছে যায়। ভিডিও বা অডিও কখনো নেওয়া হয় না।</p>
+        <p>আপনি আলাদাভাবে সম্মতি দিলে তবেই চালু হয়। প্রতি ৪৫ সেকেন্ডে ক্যামেরা থেকে একটি ছোট ছবি সার্ভারে আসে; সার্ভার সেটি সঙ্গে সঙ্গে ৯৬×৭২ পিক্সেলের খুব ঝাপসা, পাঁচ রঙের সবুজ ছাপচিত্রে পরিণত করে (চেহারা বা ত্বক বোঝা যায় না) এবং শুধু সেটিই একই কক্ষের অন্যদের দেখায়। আসল ছবি ডিস্ক বা ডেটাবেসে কখনো লেখা হয় না; ঝাপসা ছবিটিও শুধু মেমোরিতে থাকে এবং আপনি বের হলে বা আড়াই মিনিট নতুন ছবি না এলে মুছে যায়। ভিডিও বা অডিও কখনো নেওয়া হয় না।</p>
         <h2>উপস্থিতি যাচাই</h2>
-        <p>মনোযোগের সময়ে এলোমেলো সময়ে “আছেন তো?” জিজ্ঞেস করা হয়। সাড়া না দিলে আপনাকে ‘দূরে’ দেখানো হয় এবং সেই সময় পড়ার সময়ে যোগ হয় না। এই অবস্থা শুধু মেমোরিতে থাকে।</p>
+        <p>প্রায় ২৫ মিনিটে একবার, এলোমেলো সময়ে (বিরতির সময় নয়) “আছেন তো?” জিজ্ঞেস করা হয়। আপনার টাইমারের অবস্থা (মনোযোগ/বিরতি) কক্ষের অন্যরা দেখে; এটি শুধু মেমোরিতে থাকে। সাড়া না দিলে আপনাকে ‘দূরে’ দেখানো হয় এবং সেই সময় পড়ার সময়ে যোগ হয় না। এই অবস্থা শুধু মেমোরিতে থাকে।</p>
         <h2>আমরা কী সংগ্রহ করি না</h2>
         <p>ইমেইল, ফোন নম্বর, আসল নাম, লিঙ্গ, ছবি, ভিডিও, অডিও, অবস্থান বা আইপি ঠিকানা আমরা সংরক্ষণ করি না। কোনো বিজ্ঞাপন বা তৃতীয় পক্ষের ট্র্যাকার নেই। মাইক্রোফোন কখনো ব্যবহার হয় না; ক্যামেরা শুধু ঐচ্ছিক ঝাপসা ছবি মোডে।</p>
         <h2>কেন ও কোন ভিত্তিতে</h2>
@@ -50,9 +50,9 @@ export default function Privacy() {
           <li>The date you consented to blurred photo mode (if you turn it on).</li>
         </ul>
         <h2>Blurred photo mode (optional)</h2>
-        <p>Only on with your separate consent. Every 45 seconds one small camera photo reaches the server, which immediately reduces it to a 32×24-pixel blurred grayscale image and shows only that to others in the same room. The original is never written to disk or the database; the blurred image is kept in memory only and is dropped when you leave or after 2.5 minutes without a new photo. No video or audio is ever captured.</p>
+        <p>Only on with your separate consent. Every 45 seconds one small camera photo reaches the server, which immediately reduces it to a 96×72-pixel, heavily blurred, five-tone green print-style image (no face or skin can be made out) and shows only that to others in the same room. The original is never written to disk or the database; the blurred image is kept in memory only and is dropped when you leave or after 2.5 minutes without a new photo. No video or audio is ever captured.</p>
         <h2>Presence check</h2>
-        <p>At a random moment in each focus block we ask “Still there?”. If you don't respond you're shown as ‘away’ and that time isn't counted as study time. This status is kept in memory only.</p>
+        <p>About once every 25 minutes, at a random moment (never during your break), we ask “Still there?”. Others in the room see your timer status (focusing/break); it is kept in memory only. If you don't respond you're shown as ‘away’ and that time isn't counted as study time. This status is kept in memory only.</p>
         <h2>What we do not collect</h2>
         <p>We do not store email, phone number, real name, gender, photos, video, audio, location or IP address. No ads and no third-party trackers. The microphone is never used; the camera only in optional blurred photo mode.</p>
         <h2>Why, and on what basis</h2>

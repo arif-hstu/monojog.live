@@ -161,7 +161,7 @@ table.stats th, table.stats td { text-align: left; padding: 6px 8px; border-bott
 .member { position: relative; }
 .member.away { opacity: 0.45; }
 .member .zz { position: absolute; right: -4px; top: -6px; font-size: 0.8rem; }
-img.snap { width: 64px; height: 48px; border-radius: 8px; display: block; image-rendering: auto; filter: blur(1.5px) contrast(0.9); background: var(--line); object-fit: cover; }
+img.snap { width: 96px; height: 72px; border-radius: 8px; display: block; image-rendering: pixelated; background: var(--line); object-fit: cover; }
 details.say { margin-top: 12px; }
 details.say summary { cursor: pointer; padding: 6px 0; }
 ul.feed { list-style: none; padding: 0; margin: 0; font-size: 0.9rem; }
@@ -170,8 +170,15 @@ ul.feed li:last-child { border-bottom: 0; }
 .check-overlay { position: fixed; inset: 0; z-index: 80; background: rgba(20, 30, 26, 0.82); display: flex; align-items: center; justify-content: center; padding: 24px; cursor: pointer; animation: rise 0.25s ease-out; }
 .check-box { color: #fff; text-align: center; max-width: 420px; }
 .check-title { font-size: 2rem; font-weight: 700; margin-bottom: 10px; }
-.tile { width: 64px; height: 48px; border-radius: 8px; display: block; overflow: hidden; }
+.tile { width: 96px; height: 72px; border-radius: 8px; display: block; overflow: hidden; }
 .tile-off { position: relative; display: flex; align-items: center; justify-content: center; color: #fff; }
 .tile-emoji { font-size: 1.3rem; line-height: 1; margin-top: -8px; }
 .tile-label { position: absolute; bottom: 0; left: 0; right: 0; font-size: 0.6rem; text-align: center; background: rgba(0, 0, 0, 0.35); padding: 1px 0; letter-spacing: 0.02em; }
 .member.me .tile { outline: 2px solid var(--amber); outline-offset: 2px; }
+.tile-wrap { position: relative; display: block; }
+.status-dot { position: absolute; left: 4px; top: 4px; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--card); }
+.status-dot.focus { background: #2fae7a; }
+.status-dot.break { background: var(--amber); }
+.status-dot.idle { background: #9a9389; }
+.chip-on { background: var(--green); color: #fff; border-color: var(--green); }
+.tile-emoji { font-size: 1.7rem; }
