@@ -108,6 +108,9 @@ const dict = {
     camFailed: "ক্যামেরা চালু করা যায়নি। ব্রাউজারে অনুমতি দিন।",
     camWithdraw: "ঝাপসা ছবি মোডের সম্মতি প্রত্যাহার",
     camConsented: "ঝাপসা ছবি মোডে সম্মতি দিয়েছেন: ",
+    noPhoto: "ছবি নেই",
+    cardCamOn: "📷 ঝাপসা ছবি চালু",
+    cardCamOff: "📷 ছবি নেই — শুধু অবতার",
   },
   en: {
     brand: "Monojog",
@@ -216,6 +219,9 @@ const dict = {
     camFailed: "Couldn't start the camera. Please allow it in your browser.",
     camWithdraw: "Withdraw consent for blurred photo mode",
     camConsented: "Consented to blurred photo mode: ",
+    noPhoto: "No photo",
+    cardCamOn: "📷 Blurred photo on",
+    cardCamOff: "📷 No photo — avatar only",
   },
 } as const;
 

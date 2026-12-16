@@ -7,7 +7,6 @@ import { phaseAt, type Phase } from "@/lib/timer.ts";
 import { CHEERS, PHRASES, REPORT_REASONS } from "@/lib/cheers.ts";
 import type { Room } from "@/lib/rooms.ts";
 import { useSocket, type FeedItem, type Member } from "./useSocket.ts";
-import Avatar from "./Avatar.tsx";
 import Camera from "./Camera.tsx";
 
 type Toast = { id: number; text: string };
@@ -164,13 +163,7 @@ export default function RoomClient({ lang, room, meId, cameraConsent }: { lang: 
             const label = `${name(m)}${isMe ? ` (${t(lang, "you")})` : ""}${m.away ? ` — ${t(lang, "awayLabel")}` : ""}`;
             return (
               <button key={m.id} className={`member${isMe ? " me" : ""}${m.away ? " away" : ""}`} title={label} aria-label={label} onClick={() => !isMe && setCard(m)}>
-                {snaps[m.id] ? (
-                  // 32x24 grayscale, blurred by the server; scaled up smoothly here, so it stays a blur.
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img className="snap" src={`data:image/jpeg;base64,${snaps[m.id]}`} width={64} height={48} alt="" />
-                ) : (
-                  <Avatar avatar={m.avatar} color={m.color} small />
-                )}
+                <Tile lang={lang} member={m} snap={snaps[m.id]} />
                 {m.away && <span className="zz" aria-hidden>💤</span>}
               </button>
             );
@@ -304,6 +297,23 @@ function Timer({ lang, offset, sound }: { lang: Lang; offset: number; sound: boo
   );
 }
 
+/**
+ * Same-sized tile for everyone. Camera users show the server-blurred 32x24 photo (scaled up, so it
+ * stays a blur); everyone else shows their avatar with a neutral "No photo" label.
+ */
+function Tile({ lang, member, snap }: { lang: Lang; member: Member; snap?: string }) {
+  if (snap) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img className="snap tile" src={`data:image/jpeg;base64,${snap}`} width={64} height={48} alt="" />;
+  }
+  return (
+    <span className="tile tile-off" style={{ background: member.color }}>
+      <span className="tile-emoji" aria-hidden>{member.avatar}</span>
+      <span className="tile-label">{t(lang, "noPhoto")}</span>
+    </span>
+  );
+}
+
 type CardData = { streak: number; goalsTotal: number; goalsDone: number };
 
 function CardSheet({ lang, target, room, label, snap, onClose }: { lang: Lang; target: Member; room: string; label: string; snap?: string; onClose: (sent: boolean) => void }) {
@@ -328,15 +338,11 @@ function CardSheet({ lang, target, room, label, snap, onClose }: { lang: Lang; t
     <div className="sheet-bg" onClick={() => onClose(false)}>
       <div className="sheet" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <div className="me-row" style={{ marginBottom: 12 }}>
-          {snap ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img className="snap" src={`data:image/jpeg;base64,${snap}`} width={64} height={48} alt="" />
-          ) : (
-            <Avatar avatar={target.avatar} color={target.color} />
-          )}
+          <Tile lang={lang} member={target} snap={snap} />
           <div>
             <b>{label}</b>
             {target.away && <span className="small muted"> · 💤 {t(lang, "awayLabel")}</span>}
+            <div className="small muted">{t(lang, snap ? "cardCamOn" : "cardCamOff")}</div>
             {data && (
               <>
                 <div className="small">{data.streak > 0 ? t(lang, "cardStreak", { n: data.streak }) : t(lang, "streakZero")}</div>
