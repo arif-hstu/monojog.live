@@ -18,7 +18,7 @@ export default async function RoomPage({ params }: { params: Promise<{ slug: str
   const d = await loadDashboard(user.id);
   return (
     <>
-      <RoomClient lang={lang} room={room} meId={user.id} />
+      <RoomClient lang={lang} room={room} meId={user.id} cameraConsent={!!user.cameraConsentAt} />
       <Goals lang={lang} initial={d.goals} />
     </>
   );

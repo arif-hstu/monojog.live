@@ -29,7 +29,13 @@ export default async function MePage() {
           {lang === "bn" ? "সম্মতি দিয়েছেন: " : "Consent given: "}
           {num(user.consentAt.toISOString().slice(0, 10), lang)}
         </p>
-        <MeActions lang={lang} />
+        {user.cameraConsentAt && (
+          <p className="small muted">
+            {t(lang, "camConsented")}
+            {num(user.cameraConsentAt.toISOString().slice(0, 10), lang)}
+          </p>
+        )}
+        <MeActions lang={lang} cameraConsent={!!user.cameraConsentAt} />
       </section>
     </>
   );

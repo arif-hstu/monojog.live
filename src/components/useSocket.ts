@@ -1,12 +1,19 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-export type Member = { id: string; nameBn: string; nameEn: string; avatar: string; color: string };
+export type Member = { id: string; nameBn: string; nameEn: string; avatar: string; color: string; away?: 1; cam?: 1 };
+export type FeedItem = { k: "c" | "s"; i: number; at: number; from: { id: string; nameBn: string; nameEn: string; avatar: string } };
 export type ServerMsg =
   | { t: "hello"; now: number; total: number; rooms: Record<string, number> }
   | { t: "counts"; total: number; rooms: Record<string, number> }
-  | { t: "room"; n: number; members: Member[] }
-  | { t: "cheer"; i: number; from: Omit<Member, "color"> }
+  | { t: "room"; n: number; away: number; members: Member[] }
+  | ({ t: "ev" } & FeedItem)
+  | { t: "feed"; items: FeedItem[] }
+  | { t: "check"; until: number }
+  | { t: "away"; v: boolean }
+  | { t: "ok" }
+  | { t: "snap"; id: string; img: string | null }
+  | { t: "snaps"; items: { id: string; img: string }[] }
   | { t: "checkin"; day: string }
   | { t: "slow" }
   | { t: "pong"; now: number };
@@ -104,10 +111,14 @@ export function useSocket(room: string, onMessage: (m: ServerMsg) => void, close
     };
   }, [room, closeWhenHidden]);
 
-  const send = (msg: unknown) => {
+  const send = useCallback((msg: unknown) => {
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
-  };
+  }, []);
+  const sendBinary = useCallback((data: Blob | ArrayBuffer) => {
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(data);
+  }, []);
 
-  return { state, offset, send };
+  return { state, offset, send, sendBinary };
 }

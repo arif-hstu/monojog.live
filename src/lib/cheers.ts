@@ -26,3 +26,26 @@ export const GOAL_PRESETS: { bn: string; en: string }[] = [
   { bn: "সাধারণ জ্ঞান রিভিশন", en: "General knowledge revision" },
   { bn: "সিভি / কভার লেটার আপডেট", en: "Update CV / cover letter" },
 ];
+
+// Fixed room-wide lines (never to one person). Clients send only the index; the server
+// rejects anything else, so no free text can ever be sent — even from a modified app.
+export const PHRASES: { bn: string; en: string }[] = [
+  { bn: "সবাইকে শুভকামনা 🤲", en: "Best wishes, everyone 🤲" },
+  { bn: "আজ পড়া শুরু করলাম 📖", en: "Just started studying 📖" },
+  { bn: "১ ঘণ্টা হয়ে গেল! ⏱️", en: "One hour done! ⏱️" },
+  { bn: "আজ ৩ ঘণ্টা পূর্ণ 🎯", en: "Three hours today 🎯" },
+  { bn: "চা বিরতি ☕", en: "Tea break ☕" },
+  { bn: "নামাজের বিরতি 🕌", en: "Prayer break 🕌" },
+  { bn: "ফিরে এসেছি, আবার শুরু 💪", en: "Back, starting again 💪" },
+  { bn: "আজকের লক্ষ্য শেষ ✅", en: "Today's goals done ✅" },
+  { bn: "একটা অধ্যায় শেষ হলো 📘", en: "Finished a chapter 📘" },
+  { bn: "মডেল টেস্ট দিলাম 📝", en: "Took a model test 📝" },
+  { bn: "আজ একটু ক্লান্ত, তবু আছি 🌧️", en: "A bit tired today, but here 🌧️" },
+  { bn: "কঠিন টপিক, ধৈর্য ধরছি 🧩", en: "Tough topic, staying patient 🧩" },
+  { bn: "সবাই মিলে পড়লে ভালো লাগে 🌱", en: "Studying together feels good 🌱" },
+  { bn: "হাল ছেড়ো না, চাকরি হবে 🌅", en: "Don't give up, the job will come 🌅" },
+  { bn: "আজ আবেদন জমা দিলাম 📨", en: "Submitted an application today 📨" },
+  { bn: "পরীক্ষা কাছে, দোয়া করবেন 🙏", en: "Exam is near, wish me luck 🙏" },
+  { bn: "আজকের মতো শেষ, কাল দেখা হবে 🌙", en: "Done for today, see you tomorrow 🌙" },
+  { bn: "শুভ সকাল, মনোযোগীরা ☀️", en: "Good morning, Monojogis ☀️" },
+];

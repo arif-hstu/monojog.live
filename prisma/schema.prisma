@@ -23,6 +23,8 @@ model User {
   color          String
   consentAt      DateTime
   consentVersion String
+  /// Separate opt-in for blurred snapshot mode. Null = never agreed / withdrawn.
+  cameraConsentAt DateTime?
   createdAt      DateTime  @default(now())
   lastSeenAt     DateTime  @default(now())
   bannedAt       DateTime?
