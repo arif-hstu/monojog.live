@@ -27,3 +27,48 @@ export async function purgeInactive() {
   const { count } = await prisma.user.deleteMany({ where: { lastSeenAt: { lt: cutoff } } });
   if (count) console.log(`[retention] deleted ${count} inactive account(s)`);
 }
+
+export type StudyStats = {
+  total: number;
+  today: number;
+  week: number;
+  month: number;
+  days: number;
+  sessions: number;
+  since: string; // YYYY-MM
+  from: string; // first day of last30
+  last30: number[]; // seconds per day, oldest first
+};
+
+/** Daily study totals only (never times of day), from recorded sessions. */
+export async function loadStats(userId: string, createdAt: Date): Promise<StudyStats> {
+  const today = dhakaDay();
+  const from = addDays(today, -29);
+  const weekFrom = addDays(today, -6);
+  const [byDay, sessions] = await Promise.all([
+    prisma.studySession.groupBy({ by: ["day"], where: { userId, seconds: { gt: 0 } }, _sum: { seconds: true } }),
+    prisma.studySession.count({ where: { userId, seconds: { gte: 60 } } }),
+  ]);
+  const perDay = new Map(byDay.map((r) => [r.day, r._sum.seconds ?? 0]));
+  let total = 0;
+  let week = 0;
+  let month = 0;
+  let days = 0;
+  for (const [d, s] of perDay) {
+    total += s;
+    if (s >= 60) days++;
+    if (d >= weekFrom) week += s;
+    if (d >= from) month += s;
+  }
+  return {
+    total,
+    today: perDay.get(today) ?? 0,
+    week,
+    month,
+    days,
+    sessions,
+    since: dhakaDay(createdAt).slice(0, 7),
+    from,
+    last30: Array.from({ length: 30 }, (_, i) => perDay.get(addDays(from, i)) ?? 0),
+  };
+}

@@ -33,6 +33,7 @@ model User {
   goals          Goal[]
   checkins       Checkin[]
   sessions       StudySession[]
+  pushSubs       PushSubscription[]
   reportsFiled   Report[]  @relation("reporter")
   reportsAgainst Report[]  @relation("reported")
 }
@@ -91,4 +92,25 @@ model Report {
 
   @@index([reportedId, createdAt])
   @@index([resolvedAt])
+}
+
+/// Browser push endpoint so the "Still there?" check reaches people reading in another app.
+/// Opt-in; deleted with the account or when the browser revokes it.
+model PushSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String   @unique @db.VarChar(1000)
+  p256dh    String   @db.VarChar(200)
+  auth      String   @db.VarChar(100)
+  lang      String   @default("bn") @db.VarChar(2)
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+/// Server-generated settings, e.g. the Web Push (VAPID) key pair.
+model Setting {
+  key   String @id
+  value String
 }

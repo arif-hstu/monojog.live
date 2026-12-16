@@ -13,3 +13,21 @@ export function mmss(ms: number, lang: Lang): string {
   const s = total % 60;
   return num(`${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`, lang);
 }
+
+/** Study duration: "২ ঘ. ১০ মি." / "2 h 10 m". */
+export function dur(sec: number, lang: Lang): string {
+  const m = Math.floor(Math.max(0, sec) / 60);
+  const h = Math.floor(m / 60);
+  const mm = m % 60;
+  if (lang === "bn") return h ? (mm ? `${num(h, lang)} ঘ. ${num(mm, lang)} মি.` : `${num(h, lang)} ঘণ্টা`) : `${num(m, lang)} মি.`;
+  return h ? (mm ? `${h} h ${mm} m` : `${h} h`) : `${m} min`;
+}
+
+/** Compact form for small tiles: "১ঘ ২০মি" / "1h 20m". */
+export function durShort(sec: number, lang: Lang): string {
+  const m = Math.floor(Math.max(0, sec) / 60);
+  const h = Math.floor(m / 60);
+  const mm = m % 60;
+  if (lang === "bn") return h ? `${num(h, lang)}ঘ ${num(mm, lang)}মি` : `${num(m, lang)}মি`;
+  return h ? `${h}h ${mm}m` : `${m}m`;
+}

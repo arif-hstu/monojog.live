@@ -4,6 +4,7 @@ import { WebSocketServer, WebSocket, type RawData } from "ws";
 import type { IncomingMessage, Server } from "node:http";
 import type { Duplex } from "node:stream";
 import { stylize } from "./snapshot.ts";
+import { pushCheck } from "./push.ts";
 import { prisma } from "./db.ts";
 import { SESSION_COOKIE, parseCookies, userFromToken } from "./auth.ts";
 import { ROOM_SLUGS } from "../lib/rooms.ts";
@@ -14,12 +15,18 @@ import { IDLE_TIMER, advance, sanitizeTimer, type TimerState } from "../lib/time
 type Member = { id: string; nameBn: string; nameEn: string; avatar: string; color: string };
 type Presence = {
   member: Member;
-  sockets: Set<WebSocket>;
+  sockets: Set<Sock>;
   sessionId: string | null;
-  joinedAt: number;
+  day: string;
   away: boolean;
   awaySince: number;
-  awayMs: number;
+  /** Counted study time in this session: not away, not on a break, not paused. */
+  studyMs: number;
+  /** Time counted while a presence check is unanswered; kept only if they answer. */
+  pendingMs: number;
+  /** Seconds already recorded today in earlier sessions (for the "today" figure on tiles). */
+  todayBase: number;
+  flushedSec: number;
   timer: TimerState;
   /** Non-break, non-away time accumulated toward the next presence check. */
   watchMs: number;
@@ -32,20 +39,27 @@ type Presence = {
   camOk: boolean;
   camCheckedAt: number;
 };
-type Sock = WebSocket & { alive?: boolean; userId?: string; room?: string };
+type Sock = WebSocket & { alive?: boolean; userId?: string; room?: string; visible?: boolean };
 type FeedItem = { k: "c" | "s"; i: number; at: number; from: { id: string; nameBn: string; nameEn: string; avatar: string } };
 
 const MIN = 60_000;
 const AUTO_CHECKIN_ACTIVE_MS = 10 * MIN; // 10 attentive minutes in a room tick today's attendance
 // Presence check ("Still there?"): about once per 25 minutes of each person's own non-break time,
 // at a random moment between minute 5 and 19 of that stretch, so never right after joining and
-// never during their break. 5 minutes to answer. Independent of which timer preset they use.
+// never during their break. 10 minutes to answer, in the page or from a phone notification.
 // Development-only fast mode for testing (MJ_FAST_CHECK=1): ~40 s periods, 20 s to answer.
 const FAST = process.env.NODE_ENV !== "production" && process.env.MJ_FAST_CHECK === "1";
 const CHECK_PERIOD = FAST ? 40_000 : 25 * MIN;
 const CHECK_EARLIEST = FAST ? 8_000 : 5 * MIN;
 const CHECK_LATEST = FAST ? 30_000 : 19 * MIN;
-const CHECK_WINDOW = FAST ? 20_000 : 5 * MIN;
+const CHECK_WINDOW = FAST ? 20_000 : 10 * MIN;
+// Leaving the browser (reading a PDF, screen off, network drop) never removes anyone: the room
+// keeps their place. Only an unanswered check marks them away, and 15 minutes later they leave.
+const AWAY_REMOVE_MS = FAST ? 30_000 : 15 * MIN;
+const FLUSH_MS = 60_000;
+/** WebSocket close code the page sends when the person leaves the room on purpose. */
+const CLOSE_BYE = 4000;
+const CLOSE_REMOVED = 4002;
 const TICK_MS = 5000;
 const randomCheckPoint = () => CHECK_EARLIEST + Math.random() * (CHECK_LATEST - CHECK_EARLIEST);
 const MAX_SOCKETS_PER_USER = 4;
@@ -61,7 +75,11 @@ const SNAP_MIN_GAP = 25_000;
 const SNAP_MAX_BYTES = 30_000;
 const SNAP_STALE_MS = 150_000;
 
-export type Hub = { kick: (userId: string) => void; counts: () => { total: number; rooms: Record<string, number> } };
+export type Hub = {
+  kick: (userId: string) => void;
+  counts: () => { total: number; rooms: Record<string, number> };
+  here: (userId: string) => boolean;
+};
 
 export function attachRealtime(server: Server, fallbackUpgrade?: (req: IncomingMessage, socket: Duplex, head: Buffer) => void): Hub {
   const wss = new WebSocketServer({ noServer: true, maxPayload: SNAP_MAX_BYTES, perMessageDeflate: false });
@@ -77,7 +95,7 @@ export function attachRealtime(server: Server, fallbackUpgrade?: (req: IncomingM
     feeds.set(slug, []);
   }
 
-  // Sessions left open by a crash or restart are closed with no duration (excluded from averages).
+  // Sessions left open by a crash or restart are closed; their last saved minute count stays.
   prisma.studySession
     .updateMany({ where: { endedAt: null }, data: { endedAt: new Date() } })
     .catch((e) => console.error("[rt] close stale sessions", e));
@@ -109,7 +127,7 @@ export function attachRealtime(server: Server, fallbackUpgrade?: (req: IncomingM
 
   function roomState(slug: string) {
     const m = rooms.get(slug)!;
-    const members: (Member & { away?: 1; cam?: 1; tm: TimerState["m"]; te?: number; tr?: number })[] = [];
+    const members: (Member & { away?: 1; cam?: 1; tm: TimerState["m"]; te?: number; tr?: number; td: number })[] = [];
     let n = 0;
     let away = 0;
     let focusing = 0;
@@ -125,20 +143,19 @@ export function attachRealtime(server: Server, fallbackUpgrade?: (req: IncomingM
           tm: p.timer.m,
           ...(p.timer.e !== null ? { te: p.timer.e } : {}),
           ...(p.timer.r !== null ? { tr: p.timer.r } : {}),
+          td: todaySec(p),
         });
     }
     return { t: "room", n, away, focusing, members };
   }
 
-  function activeMs(p: Presence, now: number) {
-    return now - p.joinedAt - p.awayMs - (p.away ? now - p.awaySince : 0);
-  }
+  const counting = (p: Presence) => !p.away && p.timer.m !== "b" && p.timer.m !== "p";
+  const todaySec = (p: Presence) => p.todayBase + Math.floor(p.studyMs / 1000);
+  const isVisible = (p: Presence) => [...p.sockets].some((s) => s.visible && s.readyState === WebSocket.OPEN);
 
   function setAway(slug: string, p: Presence, away: boolean) {
     if (p.away === away) return;
-    const now = Date.now();
-    if (away) p.awaySince = now;
-    else p.awayMs += now - p.awaySince;
+    if (away) p.awaySince = Date.now();
     p.away = away;
     toUser(p, { t: "away", v: away });
     dirtyRooms.add(slug);
@@ -169,9 +186,10 @@ export function attachRealtime(server: Server, fallbackUpgrade?: (req: IncomingM
     }
   }, 1000).unref();
 
-  // Presence checks, timer roll-over, auto attendance and stale snapshots.
+  // Presence checks, study time, timer roll-over, attendance, day change and stale snapshots.
   setInterval(() => {
     const now = Date.now();
+    const today = dhakaDay();
     for (const [slug, m] of rooms) {
       for (const p of m.values()) {
         const adv = advance(p.timer, now);
@@ -179,21 +197,27 @@ export function attachRealtime(server: Server, fallbackUpgrade?: (req: IncomingM
           p.timer = adv.state;
           dirtyRooms.add(slug);
         }
+        if (p.day !== today) void rollDay(slug, p, today);
         if (p.checkSentAt !== null) {
+          if (counting(p)) p.pendingMs += TICK_MS;
           if (now - p.checkSentAt > CHECK_WINDOW) {
             p.checkSentAt = null;
+            p.pendingMs = 0;
             p.watchMs = 0;
             p.nextCheckMs = randomCheckPoint();
             setAway(slug, p, true);
           }
-        } else if (!p.away && p.timer.m !== "b") {
-          p.watchMs += TICK_MS;
-          if (p.watchMs >= p.nextCheckMs) {
-            p.checkSentAt = now;
-            toUser(p, { t: "check", until: now + CHECK_WINDOW });
+        } else if (!p.away) {
+          if (counting(p)) p.studyMs += TICK_MS;
+          if (p.timer.m !== "b") {
+            p.watchMs += TICK_MS;
+            if (p.watchMs >= p.nextCheckMs) sendCheck(slug, p, now);
           }
+        } else if (now - p.awaySince > AWAY_REMOVE_MS) {
+          void remove(slug, p, CLOSE_REMOVED);
+          continue;
         }
-        if (!p.checkedIn && activeMs(p, now) >= AUTO_CHECKIN_ACTIVE_MS) {
+        if (!p.checkedIn && p.studyMs >= AUTO_CHECKIN_ACTIVE_MS) {
           p.checkedIn = true;
           void autoCheckin(p);
         }
@@ -205,6 +229,24 @@ export function attachRealtime(server: Server, fallbackUpgrade?: (req: IncomingM
       }
     }
   }, TICK_MS).unref();
+
+  // Save running study time every minute, so a crash or redeploy loses at most a minute.
+  setInterval(() => {
+    for (const m of rooms.values())
+      for (const p of m.values()) {
+        const sec = Math.floor(p.studyMs / 1000);
+        if (!p.sessionId || sec === p.flushedSec) continue;
+        p.flushedSec = sec;
+        prisma.studySession.update({ where: { id: p.sessionId }, data: { seconds: sec } }).catch((e) => console.error("[rt] flush", e));
+      }
+  }, FLUSH_MS).unref();
+
+  function sendCheck(slug: string, p: Presence, now: number) {
+    p.checkSentAt = now;
+    toUser(p, { t: "check", until: now + CHECK_WINDOW });
+    // Not looking at the page (another app, screen off, socket dropped): ask by notification.
+    if (!isVisible(p)) void pushCheck(p.member.id, slug).catch((e) => console.error("[push]", e));
+  }
 
   // Heartbeat: drop dead mobile connections so the live counter stays honest.
   setInterval(() => {
@@ -236,6 +278,10 @@ export function attachRealtime(server: Server, fallbackUpgrade?: (req: IncomingM
       const p = m.get(userId);
       if (p) for (const s of p.sockets) s.close(4003, "banned");
     }
+    for (const [slug, m] of rooms) {
+      const p = m.get(userId);
+      if (p) void remove(slug, p);
+    }
   }
 
   async function autoCheckin(p: Presence) {
@@ -248,24 +294,48 @@ export function attachRealtime(server: Server, fallbackUpgrade?: (req: IncomingM
     }
   }
 
+  async function startSession(p: Presence, slug: string) {
+    try {
+      const [s, earlier] = await Promise.all([
+        prisma.studySession.create({ data: { userId: p.member.id, room: slug, day: p.day }, select: { id: true } }),
+        prisma.studySession.aggregate({ where: { userId: p.member.id, day: p.day, endedAt: { not: null } }, _sum: { seconds: true } }),
+      ]);
+      p.sessionId = s.id;
+      p.todayBase = earlier._sum.seconds ?? 0;
+      dirtyRooms.add(slug);
+      if (rooms.get(slug)!.get(p.member.id) !== p) await endSession(p); // left before the row was written
+    } catch (e) {
+      console.error("[rt] session start", e);
+    }
+  }
+
   async function join(ws: Sock, slug: string, member: Member) {
     const m = rooms.get(slug)!;
     let p = m.get(member.id);
     dirtyRooms.add(slug);
     countsDirty = true;
+    // Being in one room at a time: a place kept open in another room with no page attached ends.
+    for (const [other, om] of rooms) {
+      const q = om.get(member.id);
+      if (other !== slug && q && q.sockets.size === 0) void remove(other, q);
+    }
     if (p) {
       p.sockets.add(ws);
       if (p.away) send(ws, { t: "away", v: true });
+      if (p.checkSentAt !== null) send(ws, { t: "check", until: p.checkSentAt + CHECK_WINDOW });
       return;
     }
     const presence: Presence = {
       member,
       sockets: new Set([ws]),
       sessionId: null,
-      joinedAt: Date.now(),
+      day: dhakaDay(),
       away: false,
       awaySince: 0,
-      awayMs: 0,
+      studyMs: 0,
+      pendingMs: 0,
+      todayBase: 0,
+      flushedSec: 0,
       timer: IDLE_TIMER,
       watchMs: 0,
       nextCheckMs: randomCheckPoint(),
@@ -279,40 +349,55 @@ export function attachRealtime(server: Server, fallbackUpgrade?: (req: IncomingM
     };
     p = presence;
     m.set(member.id, presence);
-    try {
-      const s = await prisma.studySession.create({ data: { userId: member.id, room: slug, day: dhakaDay() }, select: { id: true } });
-      presence.sessionId = s.id;
-      if (m.get(member.id) !== presence) await endSession(presence); // left before the row was written
-      await prisma.user.update({ where: { id: member.id }, data: { lastSeenAt: new Date() } });
-    } catch (e) {
-      console.error("[rt] session start", e);
-    }
+    await startSession(presence, slug);
+    await prisma.user.update({ where: { id: member.id }, data: { lastSeenAt: new Date() } }).catch(() => {});
   }
 
   async function endSession(p: Presence) {
     if (!p.sessionId) return;
-    const now = Date.now();
-    // Recorded duration excludes time marked away.
-    const seconds = Math.max(0, Math.round(activeMs(p, now) / 1000));
     const id = p.sessionId;
     p.sessionId = null;
-    await prisma.studySession.update({ where: { id }, data: { endedAt: new Date(now), seconds } }).catch((e) => console.error("[rt] session end", e));
+    // Recorded duration is counted study time only (no away, break or paused time).
+    const seconds = Math.floor(p.studyMs / 1000);
+    await prisma.studySession.update({ where: { id }, data: { endedAt: new Date(), seconds } }).catch((e) => console.error("[rt] session end", e));
   }
 
-  async function leave(ws: Sock) {
+  /** At Dhaka midnight the session is split, so each day's total is right. */
+  const rolling = new Set<Presence>();
+  async function rollDay(slug: string, p: Presence, today: string) {
+    if (rolling.has(p)) return;
+    rolling.add(p);
+    await endSession(p);
+    p.day = today;
+    p.studyMs = 0;
+    p.pendingMs = 0;
+    p.flushedSec = 0;
+    p.todayBase = 0;
+    p.checkedIn = false;
+    if (rooms.get(slug)!.get(p.member.id) === p) await startSession(p, slug);
+    rolling.delete(p);
+  }
+
+  /** Takes someone out of a room: they left on purpose, or stayed away too long. */
+  async function remove(slug: string, p: Presence, closeCode?: number) {
+    const m = rooms.get(slug)!;
+    if (m.get(p.member.id) !== p) return;
+    m.delete(p.member.id);
+    dirtyRooms.add(slug);
+    countsDirty = true;
+    if (p.snap) toRoom(slug, { t: "snap", id: p.member.id, img: null });
+    if (closeCode) for (const s of p.sockets) s.close(closeCode, "removed");
+    await endSession(p);
+  }
+
+  function leave(ws: Sock, code: number) {
     const slug = ws.room;
     const userId = ws.userId;
     if (!slug || !userId || slug === "lobby") return;
-    const m = rooms.get(slug)!;
-    const p = m.get(userId);
-    if (!p) return;
-    p.sockets.delete(ws);
-    if (p.sockets.size > 0) return;
-    m.delete(userId);
-    dirtyRooms.add(slug);
-    countsDirty = true;
-    if (p.snap) toRoom(slug, { t: "snap", id: userId, img: null });
-    await endSession(p);
+    const p = rooms.get(slug)!.get(userId);
+    if (!p || !p.sockets.delete(ws)) return;
+    // Only a deliberate leave ends the visit. A dropped connection keeps the place.
+    if (code === CLOSE_BYE && p.sockets.size === 0) void remove(slug, p);
   }
 
   function presenceOf(ws: Sock) {
@@ -336,7 +421,10 @@ export function attachRealtime(server: Server, fallbackUpgrade?: (req: IncomingM
 
   /** Any deliberate action (answering, changing the timer) proves presence. */
   function markPresent(slug: string, p: Presence) {
+    const wasAsked = p.checkSentAt !== null || p.away;
     if (p.checkSentAt !== null) {
+      p.studyMs += p.pendingMs;
+      p.pendingMs = 0;
       // Next check lands in the following ~25-minute stretch, at a fresh random point.
       p.watchMs = 0;
       p.nextCheckMs = Math.max(CHECK_PERIOD - p.nextCheckMs, 0) + randomCheckPoint();
@@ -347,16 +435,31 @@ export function attachRealtime(server: Server, fallbackUpgrade?: (req: IncomingM
       p.nextCheckMs = randomCheckPoint();
       setAway(slug, p, false);
     }
+    if (wasAsked) toUser(p, { t: "ok" });
   }
 
-  function onTimer(ws: Sock, raw: unknown) {
+  /** Answer from a notification (/api/here). */
+  function here(userId: string): boolean {
+    let found = false;
+    for (const [slug, m] of rooms) {
+      const p = m.get(userId);
+      if (p) {
+        found = true;
+        markPresent(slug, p);
+      }
+    }
+    return found;
+  }
+
+  function onTimer(ws: Sock, raw: unknown, sync: boolean) {
     const p = presenceOf(ws);
     if (!p) return;
     if (limited(`t:${p.member.id}`, 300, 120)) return;
     const next = sanitizeTimer(raw, Date.now());
     if (!next) return;
     p.timer = next;
-    markPresent(ws.room!, p);
+    // A re-sync after reconnecting is automatic, so it does not answer a check; a button press does.
+    if (!sync) markPresent(ws.room!, p);
     dirtyRooms.add(ws.room!);
   }
 
@@ -405,9 +508,9 @@ export function attachRealtime(server: Server, fallbackUpgrade?: (req: IncomingM
     ws.room = ctx.room;
     ws.userId = ctx.member?.id;
     ws.on("pong", () => (ws.alive = true));
-    ws.on("close", () => {
+    ws.on("close", (code: number) => {
       lobby.delete(ws);
-      void leave(ws);
+      leave(ws, code);
     });
     ws.on("error", () => {});
     ws.on("message", (data: RawData, isBinary: boolean) => {
@@ -417,7 +520,7 @@ export function attachRealtime(server: Server, fallbackUpgrade?: (req: IncomingM
       }
       const text = String(data);
       if (text.length > 300) return;
-      let msg: { t?: string; i?: unknown; s?: unknown };
+      let msg: { t?: string; i?: unknown; s?: unknown; y?: unknown; v?: unknown };
       try {
         msg = JSON.parse(text);
       } catch {
@@ -426,7 +529,8 @@ export function attachRealtime(server: Server, fallbackUpgrade?: (req: IncomingM
       if (msg.t === "cheer") onEvent(ws, "c", msg.i);
       else if (msg.t === "say") onEvent(ws, "s", msg.i);
       else if (msg.t === "here") onHere(ws);
-      else if (msg.t === "timer") onTimer(ws, msg.s);
+      else if (msg.t === "timer") onTimer(ws, msg.s, msg.y === 1);
+      else if (msg.t === "vis") ws.visible = msg.v === 1;
       else if (msg.t === "camoff") onCamOff(ws);
       else if (msg.t === "ping") send(ws, { t: "pong", now: Date.now() });
     });
@@ -485,7 +589,7 @@ export function attachRealtime(server: Server, fallbackUpgrade?: (req: IncomingM
     wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req, { room, member }));
   });
 
-  const hub: Hub = { kick, counts };
+  const hub: Hub = { kick, counts, here };
   (globalThis as unknown as { __monojogHub?: Hub }).__monojogHub = hub;
 
   // Close open sessions cleanly on shutdown so durations are recorded.

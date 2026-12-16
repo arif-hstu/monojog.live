@@ -2,12 +2,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { t } from "@/lib/i18n.ts";
-import type { Lang } from "@/lib/format.ts";
+import { durShort, type Lang } from "@/lib/format.ts";
 import { CHEERS, PHRASES, REPORT_REASONS } from "@/lib/cheers.ts";
 import type { Room } from "@/lib/rooms.ts";
 import { useSocket, type FeedItem, type Member } from "./useSocket.ts";
 import Camera from "./Camera.tsx";
 import MyTimer from "./MyTimer.tsx";
+import PushToggle from "./PushToggle.tsx";
+import StudyStats, { type Stats } from "./StudyStats.tsx";
 
 type Toast = { id: number; text: string };
 
@@ -24,6 +26,8 @@ export default function RoomClient({ lang, room, meId, cameraConsent }: { lang: 
   const [quiet, setQuiet] = useState(false);
   const [checkOpen, setCheckOpen] = useState(false);
   const [away, setAway] = useState(false);
+  const [, setTick] = useState(0);
+  const roomAt = useRef(Date.now());
   const toastId = useRef(0);
   const soundRef = useRef(false);
   soundRef.current = sound;
@@ -43,6 +47,7 @@ export default function RoomClient({ lang, room, meId, cameraConsent }: { lang: 
         setAwayN(m.away);
         setFocusN(m.focusing);
         setMembers(m.members);
+        roomAt.current = Date.now();
         break;
       case "feed":
         setFeed([...m.items].reverse());
@@ -54,6 +59,10 @@ export default function RoomClient({ lang, room, meId, cameraConsent }: { lang: 
         setCheckOpen(true);
         navigator.vibrate?.([200, 100, 200]);
         if (soundRef.current) chime();
+        break;
+      case "ok":
+        setCheckOpen(false);
+        setAway(false);
         break;
       case "away":
         setAway(m.v);
@@ -78,6 +87,26 @@ export default function RoomClient({ lang, room, meId, cameraConsent }: { lang: 
         break;
     }
   });
+
+  // Today's study minutes on tiles advance locally between updates.
+  useEffect(() => {
+    const id = setInterval(() => setTick((x) => x + 1), 30_000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Tell the server whether the page is on screen: if not, "Still there?" also goes by notification.
+  useEffect(() => {
+    if (state !== "open") return;
+    const report = () => send({ t: "vis", v: document.hidden ? 0 : 1 });
+    report();
+    document.addEventListener("visibilitychange", report);
+    return () => document.removeEventListener("visibilitychange", report);
+  }, [state, send]);
+
+  const todaySec = (m: Member) => {
+    const counting = !m.away && m.tm !== "b" && m.tm !== "p";
+    return (m.td ?? 0) + (counting ? Math.floor((Date.now() - roomAt.current) / 1000) : 0);
+  };
 
   useEffect(() => {
     setSound(localStorage.getItem("mj_sound") === "1");
@@ -133,6 +162,14 @@ export default function RoomClient({ lang, room, meId, cameraConsent }: { lang: 
           <b>{t(lang, "bannedTitle")}</b> — {t(lang, "bannedBody")}
         </div>
       )}
+      {state === "removed" && (
+        <div className="banner" role="alert">
+          {t(lang, "removedTitle")}{" "}
+          <button className="btn btn-sm btn-primary" onClick={() => location.reload()}>
+            {t(lang, "rejoin")}
+          </button>
+        </div>
+      )}
       {away && <div className="banner" role="alert">💤 {t(lang, "awayBanner")}</div>}
       {state === "offline" && <div className="status">{t(lang, "offline")}</div>}
 
@@ -163,6 +200,7 @@ export default function RoomClient({ lang, room, meId, cameraConsent }: { lang: 
           </button>
         </div>
         <p className="small muted center" style={{ margin: "6px 0 0" }}>{t(lang, "presenceNote")}</p>
+        <PushToggle lang={lang} compact />
       </section>
 
       <section className="card">
@@ -173,10 +211,10 @@ export default function RoomClient({ lang, room, meId, cameraConsent }: { lang: 
         <div className="members">
           {shown.map((m) => {
             const isMe = m.id === meId;
-            const label = `${name(m)}${isMe ? ` (${t(lang, "you")})` : ""}${m.away ? ` — ${t(lang, "awayLabel")}` : ""}`;
+            const label = `${name(m)}${isMe ? ` (${t(lang, "you")})` : ""}${m.away ? ` — ${t(lang, "awayLabel")}` : ""} · ${t(lang, "stTodayTile", { v: durShort(todaySec(m), lang) })}`;
             return (
               <button key={m.id} className={`member${isMe ? " me" : ""}${m.away ? " away" : ""}`} title={label} aria-label={label} onClick={() => !isMe && setCard(m)}>
-                <Tile lang={lang} member={m} snap={snaps[m.id]} />
+                <Tile lang={lang} member={m} snap={snaps[m.id]} sec={todaySec(m)} />
                 {m.away && <span className="zz" aria-hidden>💤</span>}
               </button>
             );
@@ -274,13 +312,15 @@ export default function RoomClient({ lang, room, meId, cameraConsent }: { lang: 
  * Same-sized tile for everyone. Camera users show the server-blurred 32x24 photo (scaled up, so it
  * stays a blur); everyone else shows their avatar with a neutral "No photo" label.
  */
-function Tile({ lang, member, snap }: { lang: Lang; member: Member; snap?: string }) {
+function Tile({ lang, member, snap, sec }: { lang: Lang; member: Member; snap?: string; sec?: number }) {
+  const time = sec !== undefined && sec >= 60 ? <span className="tile-time">{durShort(sec, lang)}</span> : null;
   if (snap) {
     // eslint-disable-next-line @next/next/no-img-element
     return (
       <span className="tile-wrap">
         <img className="snap tile" src={`data:image/png;base64,${snap}`} width={96} height={72} alt="" />
         <StatusDot member={member} />
+        {time}
       </span>
     );
   }
@@ -291,6 +331,7 @@ function Tile({ lang, member, snap }: { lang: Lang; member: Member; snap?: strin
         <span className="tile-label">{t(lang, "noPhoto")}</span>
       </span>
       <StatusDot member={member} />
+      {time}
     </span>
   );
 }
@@ -308,7 +349,7 @@ function statusText(lang: Lang, m: Member, offset: number): string {
   return t(lang, "statusIdle");
 }
 
-type CardData = { streak: number; goalsTotal: number; goalsDone: number };
+type CardData = { streak: number; goalsTotal: number; goalsDone: number; stats?: Stats };
 
 function CardSheet({ lang, target, room, label, snap, offset, onClose }: { lang: Lang; target: Member; room: string; label: string; snap?: string; offset: number; onClose: (sent: boolean) => void }) {
   const [data, setData] = useState<CardData | null>(null);
@@ -346,6 +387,12 @@ function CardSheet({ lang, target, room, label, snap, offset, onClose }: { lang:
             )}
           </div>
         </div>
+        {data?.stats && (
+          <div style={{ marginBottom: 12 }}>
+            <h3 style={{ margin: "0 0 6px" }}>{t(lang, "stTitle")}</h3>
+            <StudyStats lang={lang} stats={data.stats} />
+          </div>
+        )}
         {reporting ? (
           <>
             <h3>{t(lang, "reportTitle", { name: label })}</h3>

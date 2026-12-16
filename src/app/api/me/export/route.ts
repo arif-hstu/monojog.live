@@ -14,6 +14,7 @@ export async function GET() {
       goals: { select: { day: true, text: true, doneAt: true, createdAt: true } },
       checkins: { select: { day: true, createdAt: true } },
       sessions: { select: { room: true, day: true, startedAt: true, endedAt: true, seconds: true } },
+      pushSubs: { select: { endpoint: true, lang: true, createdAt: true } },
       reportsFiled: { select: { reportedId: true, room: true, reason: true, createdAt: true } },
     },
   });

@@ -10,6 +10,9 @@ export const metadata: Metadata = {
   title: "মনোযোগ · Monojog — অনলাইন পাঠাগার",
   description: "চুপচাপ পড়ি, চাকরি হবে। বিসিএস, ব্যাংক ও চাকরিপ্রার্থীদের জন্য অনলাইন পাঠাগার।",
   robots: { index: true, follow: true },
+  manifest: "/manifest.webmanifest",
+  icons: { icon: "/icon-192.png", apple: "/apple-touch-icon.png" },
+  appleWebApp: { capable: true, title: "মনোযোগ", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {

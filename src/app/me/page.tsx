@@ -4,12 +4,16 @@ import { t } from "@/lib/i18n.ts";
 import { num } from "@/lib/format.ts";
 import Avatar from "@/components/Avatar.tsx";
 import MeActions from "@/components/MeActions.tsx";
+import StudyStats from "@/components/StudyStats.tsx";
+import PushToggle from "@/components/PushToggle.tsx";
+import { loadStats } from "@/server/userData.ts";
 
 export const dynamic = "force-dynamic";
 
 export default async function MePage() {
   const [lang, user] = await Promise.all([currentLang(), currentUser()]);
   if (!user) redirect("/");
+  const stats = await loadStats(user.id, user.createdAt);
   return (
     <>
       <section className="card">
@@ -22,6 +26,15 @@ export default async function MePage() {
           </div>
         </div>
         <p className="small muted" style={{ marginBottom: 0 }}>{t(lang, "identityNote")}</p>
+      </section>
+      <section className="card">
+        <h2>{t(lang, "stTitle")}</h2>
+        <StudyStats lang={lang} stats={stats} />
+        <p className="small muted" style={{ marginBottom: 0 }}>{t(lang, "stNote")}</p>
+      </section>
+      <section className="card">
+        <h2>{t(lang, "pushMeTitle")}</h2>
+        <PushToggle lang={lang} />
       </section>
       <section className="card">
         <h2>{t(lang, "yourData")}</h2>

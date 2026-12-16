@@ -56,7 +56,8 @@ export default function MyTimer({
 
   // Tell the server our state whenever the socket (re)connects.
   useEffect(() => {
-    if (connected && stateRef.current) send({ t: "timer", s: stateRef.current });
+    // y: 1 marks an automatic re-sync, which does not count as answering "Still there?".
+    if (connected && stateRef.current) send({ t: "timer", s: stateRef.current, y: 1 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connected]);
 

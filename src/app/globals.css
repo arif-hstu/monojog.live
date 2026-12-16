@@ -9,6 +9,7 @@
   --green-soft: #e3efe9;
   --amber: #b7791f;
   --amber-soft: #f8ecd6;
+  --chart: #0f7a5c; /* validated: chroma, lightness and 3:1 contrast on --card */
   --red: #a0452e;
   --radius: 14px;
   color-scheme: light;
@@ -24,6 +25,7 @@
     --green-soft: #1e302b;
     --amber: #e0a84e;
     --amber-soft: #352b1b;
+  --chart: #3fae8a;
     --red: #e08a72;
     color-scheme: dark;
   }
@@ -182,3 +184,20 @@ ul.feed li:last-child { border-bottom: 0; }
 .status-dot.idle { background: #9a9389; }
 .chip-on { background: var(--green); color: #fff; border-color: var(--green); }
 .tile-emoji { font-size: 1.7rem; }
+.tile-time { position: absolute; right: 3px; top: 3px; font-size: 0.62rem; line-height: 1; color: #fff; background: rgba(0, 0, 0, 0.55); padding: 2px 4px; border-radius: 6px; font-variant-numeric: tabular-nums; }
+.push-box { margin-top: 10px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 12px; }
+.stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px; }
+.stat { border: 1px solid var(--line); border-radius: 10px; padding: 6px 4px; text-align: center; }
+.stat-v { font-weight: 700; font-size: 0.92rem; font-variant-numeric: tabular-nums; }
+.stat-l { font-size: 0.72rem; color: var(--muted); }
+.chart-head { display: flex; justify-content: space-between; gap: 8px; font-size: 0.78rem; margin-bottom: 4px; min-height: 1.2em; }
+.chart { display: flex; align-items: flex-end; gap: 2px; touch-action: pan-y; cursor: crosshair; }
+.chart .bar { flex: 1; height: 100%; display: flex; align-items: flex-end; }
+.chart .fill { width: 100%; background: var(--chart); border-radius: 4px 4px 0 0; }
+.chart .stub { width: 100%; height: 2px; background: var(--line); }
+.chart.has-sel .bar:not(.sel) .fill { opacity: 0.4; }
+.chart-axis { display: flex; justify-content: space-between; font-size: 0.72rem; color: var(--muted); border-top: 1px solid var(--line); padding-top: 2px; margin-top: 1px; }
+.st-table { border-collapse: collapse; margin-top: 4px; }
+.st-table th, .st-table td { text-align: left; padding: 2px 14px 2px 0; font-variant-numeric: tabular-nums; }
+.st-table th { color: var(--muted); font-weight: 600; }
+@media (max-width: 380px) { .stat-v { font-size: 0.8rem; } }
