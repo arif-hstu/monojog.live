@@ -110,7 +110,7 @@ const dict = {
     camConsented: "ঝাপসা ছবি মোডে সম্মতি দিয়েছেন: ",
     noPhoto: "ছবি নেই",
     cardCamOn: "📷 ঝাপসা ছবি চালু",
-    cardCamOff: "📷 ছবি নেই — শুধু অবতার",
+    cardCamOff: "📷 ছবি নেই — শুধু এভাটার",
   },
   en: {
     brand: "Monojog",
